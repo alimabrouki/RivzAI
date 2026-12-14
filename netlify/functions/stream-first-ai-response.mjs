@@ -1,6 +1,7 @@
 import prisma from "../../server/lib/prisma";
 import { gemini } from "../../server/lib/gemini";
 import { authenticateAndValidateChat } from "./utils/authMiddleware";
+import { coreInstruction } from "./chat-stream.mjs";
 
 export default async (request, context) => {
   if (request.method !== "POST") {
@@ -68,6 +69,9 @@ export default async (request, context) => {
     const geminiStream = await gemini.models.generateContentStream({
       model: "gemini-3.5-flash-lite",
       contents: userPrompt.content,
+      config: {
+        systemInstruction: coreInstruction,
+      },
     });
 
     const encoder = new TextEncoder();

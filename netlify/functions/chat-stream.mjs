@@ -13,7 +13,7 @@ const instructionsPath = join(
   "prompts",
   "core.md",
 );
-const coreInstruction = readFileSync(instructionsPath, "utf-8");
+export const coreInstruction = readFileSync(instructionsPath, "utf-8");
 
 export default async (request, context) => {
   if (request.method !== "POST") {

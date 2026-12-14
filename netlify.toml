@@ -1,9 +1,8 @@
 [functions."*"]
   external_node_modules = ["express", "@prisma/client"]
   node_bundler = "esbuild"
-
-[functions."chat-stream"]
   included_files = ["server/prompts/core.md"]
+  
 
 [[redirects]]
   from = "/api/*"
