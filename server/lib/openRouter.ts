@@ -1,5 +1,5 @@
-import { OpenRouter } from "@openrouter/sdk";
+import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 
-export const openRouter = new OpenRouter({
+export const openRouter = createOpenRouter({
   apiKey: process.env.OPENROUTER_API_KEY,
 });

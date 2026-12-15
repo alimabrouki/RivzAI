@@ -1,3 +1,3 @@
-import { Groq } from "groq-sdk";
+import { createGroq } from "@ai-sdk/groq";
 
-export const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+export const groq = createGroq({ apiKey: process.env.GROQ_API_KEY });
