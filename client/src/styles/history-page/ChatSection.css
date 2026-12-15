@@ -126,7 +126,7 @@ svg {
   }
 }
 
-.rslt-model-prompt {
+.rslt-assistant-prompt {
   line-height: 1.7;
   align-self: flex-start;
   color: var(--c-text-light);
@@ -137,9 +137,9 @@ svg {
   max-width: min(800px, 100%);
 }
 
-.rslt-model-prompt p,
-.rslt-model-prompt li,
-.rslt-model-prompt blockquote {
+.rslt-assistant-prompt p,
+.rslt-assistant-prompt li,
+.rslt-assistant-prompt blockquote {
   line-height: 1.7;
 }
 
@@ -256,14 +256,14 @@ svg {
   line-height: 1.55;
 }
 
-.rslt-model-prompt .actions {
+.rslt-assistant-prompt .actions {
   display: flex;
   gap: 15px;
   color: var(--c-neutral-300);
   margin-top: 20px;
 }
 
-.rslt-model-prompt svg {
+.rslt-assistant-prompt svg {
   cursor: pointer;
 }
 
@@ -319,29 +319,29 @@ svg {
 
 @media (width <=700px) {
   .rslt-user-prompt,
-  .rslt-model-prompt,
-  .rslt-model-prompt p,
-  .rslt-model-prompt li,
-  .rslt-model-prompt blockquote {
+  .rslt-assistant-prompt,
+  .rslt-assistant-prompt p,
+  .rslt-assistant-prompt li,
+  .rslt-assistant-prompt blockquote {
     font-size: 1rem;
     line-height: 1.65 !important;
   }
 
-  .rslt-model-prompt h1 {
+  .rslt-assistant-prompt h1 {
     font-size: 1.5rem !important;
   }
 
-  .rslt-model-prompt h2 {
+  .rslt-assistant-prompt h2 {
     font-size: 1.375rem !important;
   }
 
-  .rslt-model-prompt h3 {
+  .rslt-assistant-prompt h3 {
     font-size: 1.25rem !important;
   }
 
-  .rslt-model-prompt h4,
-  .rslt-model-prompt h5,
-  .rslt-model-prompt h6 {
+  .rslt-assistant-prompt h4,
+  .rslt-assistant-prompt h5,
+  .rslt-assistant-prompt h6 {
     font-size: 1.125rem !important;
   }
 
