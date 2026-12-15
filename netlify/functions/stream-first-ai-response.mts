@@ -1,16 +1,8 @@
 import prisma from "../../server/lib/prisma";
-import { gemini } from "../../server/lib/gemini";
 import { authenticateAndValidateChat } from "./utils/authMiddleware";
 import { coreInstruction } from "./chat-stream.mjs";
-import { streamText, LanguageModel } from "ai";
-import { groq } from "../../server/lib/groq";
-import { openRouter } from "../../server/lib/openRouter";
-
-const CHAT_PROVIDERS: { name: string; model: LanguageModel }[] = [
-  { name: "Gemini", model: gemini("gemini-3.5-flash-lite") },
-  { name: "Groq", model: groq("openai/gpt-oss-20b") },
-  { name: "OpenRouter", model: openRouter("openai/gpt-4o-mini") },
-];
+import { streamText } from "ai";
+import { CHAT_PROVIDERS } from "../../server/ai/providers/AIProviders";
 
 export default async (request: Request) => {
   if (request.method !== "POST") {
@@ -37,7 +29,7 @@ export default async (request: Request) => {
             role: "user",
           },
           none: {
-            role: "model",
+            role: "assistant",
           },
         },
       },
@@ -84,31 +76,22 @@ export default async (request: Request) => {
           maxRetries: 0,
         });
 
-        // const geminiStream = await gemini.models.generateContentStream({
-        //   model: "gemini-3.5-flash-lite",
-        //   contents: userPrompt.content,
-        //   config: {
-        //     systemInstruction: coreInstruction,
-        //   },
-        // });
-
         const encoder = new TextEncoder();
 
         const stream = new ReadableStream({
           async start(controller) {
             try {
               for await (const chunk of result.textStream) {
-                const text = chunk;
-                if (text) {
-                  fullText += text;
-                  controller.enqueue(encoder.encode(text));
+                if (chunk) {
+                  fullText += chunk;
+                  controller.enqueue(encoder.encode(chunk));
                 }
               }
               await prisma.message.create({
                 data: {
                   chatId,
                   content: fullText,
-                  role: "model",
+                  role: "assistant",
                 },
               });
               controller.close();
