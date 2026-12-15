@@ -1,8 +1,8 @@
 import { Router } from "express";
 import prisma from "../lib/prisma";
 import type { Request, Response } from "express";
-import type { Message } from "../../prisma/generated/client";
-import { gemini } from "../lib/gemini";
+// import type { Message } from "../../prisma/generated/client";
+// import { gemini } from "../lib/gemini";
 const messagesRouter = Router();
 
 messagesRouter.patch("/:id", async (req: Request, res: Response) => {
@@ -47,76 +47,76 @@ messagesRouter.patch("/:id", async (req: Request, res: Response) => {
   }
 });
 
-function toGeminiHistory(messages: Message[]) {
-  return messages.map((message) => ({
-    role: message.role === "user" ? "user" : "model",
-    parts: [{ text: message.content }],
-  }));
-}
+// function toGeminiHistory(messages: Message[]) {
+//   return messages.map((message) => ({
+//     role: message.role === "user" ? "user" : "model",
+//     parts: [{ text: message.content }],
+//   }));
+// }
 
-messagesRouter.post("/:id", async (req: Request, res: Response) => {
-  try {
-    const msgId = Number(req.params.id);
+// messagesRouter.post("/:id", async (req: Request, res: Response) => {
+//   try {
+//     const msgId = Number(req.params.id);
 
-    const { updatedMsg, chatId, chatHistory } = req.body;
+//     const { updatedMsg, chatId, chatHistory } = req.body;
 
-    if (!msgId) {
-      return res.status(404).json({
-        message: "message not found",
-      });
-    }
+//     if (!msgId) {
+//       return res.status(404).json({
+//         message: "message not found",
+//       });
+//     }
 
-    const updatedUserMsg = await prisma.message.update({
-      where: {
-        id: msgId,
-      },
-      data: {
-        content: updatedMsg,
-      },
-    });
+//     const updatedUserMsg = await prisma.message.update({
+//       where: {
+//         id: msgId,
+//       },
+//       data: {
+//         content: updatedMsg,
+//       },
+//     });
 
-    await prisma.message.deleteMany({
-      where: {
-        chatId,
-        createdAt: {
-          gt: updatedUserMsg.createdAt,
-        },
-      },
-    });
+//     await prisma.message.deleteMany({
+//       where: {
+//         chatId,
+//         createdAt: {
+//           gt: updatedUserMsg.createdAt,
+//         },
+//       },
+//     });
 
-    let fullModelResponse = "";
+//     let fullModelResponse = "";
 
-    const history = toGeminiHistory(chatHistory);
+//     const history = toGeminiHistory(chatHistory);
 
-    const stream = await gemini.models.generateContentStream({
-      model: "gemini-3.5-flash-lite",
-      contents: history,
-    });
+//     const stream = await gemini.models.generateContentStream({
+//       model: "gemini-3.5-flash-lite",
+//       contents: history,
+//     });
 
-    for await (const chunk of stream) {
-      fullModelResponse += chunk.text;
-      res.write(chunk.text);
-    }
+//     for await (const chunk of stream) {
+//       fullModelResponse += chunk.text;
+//       res.write(chunk.text);
+//     }
 
-    await prisma.message.create({
-      data: {
-        chatId,
-        content: fullModelResponse,
-        role: "model",
-      },
-    });
+//     await prisma.message.create({
+//       data: {
+//         chatId,
+//         content: fullModelResponse,
+//         role: "model",
+//       },
+//     });
 
-    res.end();
-  } catch (error) {
-    if (error instanceof Error) {
-      console.error(error.message);
-    }
+//     res.end();
+//   } catch (error) {
+//     if (error instanceof Error) {
+//       console.error(error.message);
+//     }
 
-    return res.status(500).json({
-      success: false,
-      error: "failed to update response",
-    });
-  }
-});
+//     return res.status(500).json({
+//       success: false,
+//       error: "failed to update response",
+//     });
+//   }
+// });
 
 export default messagesRouter;
