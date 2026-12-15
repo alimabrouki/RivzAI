@@ -83,7 +83,7 @@ export const ChatSection = ({
           {messages.map((prompt) => {
             const isArabic = containsArabic(prompt.content);
             const isTemporaryAiMessage =
-              prompt.role === "model" && !prompt.content.trim();
+              prompt.role === "assistant" && !prompt.content.trim();
 
             if (isTemporaryAiMessage) return null;
 
@@ -282,7 +282,7 @@ export const ChatSection = ({
                         <CopyButton id={prompt.id} content={prompt.content} />
                       </div>
                     )}
-                    {prompt.role === "model" && !aiIsTyping && (
+                    {prompt.role === "assistant" && !aiIsTyping && (
                       <div className="actions">
                         <CopyButton id={prompt.id} content={prompt.content} />
                         <ThumbsUp

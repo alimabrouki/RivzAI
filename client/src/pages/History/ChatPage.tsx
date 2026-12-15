@@ -46,7 +46,7 @@ export const ChatPage = () => {
     const tempAiMsg = {
       id: Math.floor(performance.now() * 1000) + 1,
       content: "",
-      role: "model",
+      role: "assistant",
     };
     setMessages((prev) => [...prev, tempAiMsg]);
   };
@@ -186,7 +186,7 @@ export const ChatPage = () => {
     if (!chat) return;
     if (chat.id !== Number(chatId)) return;
     const hasUserMessage = chat.messages.some((m) => m.role === "user");
-    const hasAiMessage = chat.messages.some((m) => m.role === "model");
+    const hasAiMessage = chat.messages.some((m) => m.role === "assistant");
 
     if (!hasUserMessage || hasAiMessage) return;
     if (generationStarted.current) return;
