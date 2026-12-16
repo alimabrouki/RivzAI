@@ -1,5 +1,4 @@
 import { getAuthHeaders } from "../utils/getAuthheaders";
-import { API_BASE } from "./signupUser";
 import type { Message } from "../types/Chat";
 
 async function updateAiResponse(
@@ -9,10 +8,10 @@ async function updateAiResponse(
   chatHistory: Message[],
   onchunck: (chunk: string) => void,
 ): Promise<void> {
-  const response = await fetch(`${API_BASE}messages/${msgId}`, {
+  const response = await fetch(`/.netlify/functions/update-message`, {
     method: "POST",
     headers: getAuthHeaders(),
-    body: JSON.stringify({ updatedMsg, chatId, chatHistory }),
+    body: JSON.stringify({ updatedMsg, chatId, chatHistory, msgId }),
   });
 
   if (!response.ok) {
