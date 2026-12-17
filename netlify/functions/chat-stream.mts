@@ -1,7 +1,5 @@
 import prisma from "../../server/lib/prisma";
-import { gemini } from "../../server/lib/gemini";
 import { authenticateAndValidateChat } from "./utils/authMiddleware";
-import { toGeminiHistory } from "../../server/utils/toGeminiHistory";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { Message } from "../../prisma/generated/client";
@@ -18,6 +16,9 @@ const instructionsPath = join(
 );
 export const coreInstruction = readFileSync(instructionsPath, "utf-8");
 
+const FIRST_CHUNK_TIMEOUT_MS = 4500;
+const CHUNK_STALL_TIMEOUT_MS = 5000;
+
 export default async (request: Request) => {
   if (request.method !== "POST") {
     return new Response("Method not allowed", { status: 405 });
@@ -31,14 +32,12 @@ export default async (request: Request) => {
     });
   }
 
-  const { userId, body } = authResult;
+  const { body } = authResult;
   const { chatId, userPrompt } = body;
 
   try {
     await prisma.chat.update({
-      where: {
-        id: chatId,
-      },
+      where: { id: chatId },
       data: {
         messages: {
           create: {
@@ -47,85 +46,118 @@ export default async (request: Request) => {
           },
         },
       },
-      include: {
-        messages: true,
-      },
     });
 
     const messages = await prisma.message.findMany({
-      where: {
-        chatId,
-      },
-      orderBy: {
-        createdAt: "asc",
-      },
+      where: { chatId },
+      orderBy: { createdAt: "asc" },
       take: 20,
     });
 
     const history: ModelMessage[] = messages.map(
       (m: Message): ModelMessage => ({
-        role: m.role === "assistant" ? "assistant" : "user",
+        role:
+          m.role === "assistant" || m.role === "model" ? "assistant" : "user",
         content: m.content,
       }),
     );
 
-    let fullText = "";
+    const encoder = new TextEncoder();
 
-    for (const provider of CHAT_PROVIDERS) {
-      try {
-        const result = streamText({
-          model: provider.model,
-          system: coreInstruction,
-          messages: history,
-        });
+    const stream = new ReadableStream({
+      async start(controller) {
+        let succeeded = false;
 
-        const encoder = new TextEncoder();
+        for (const provider of CHAT_PROVIDERS) {
+          const abortController = new AbortController();
+          let providerText = "";
+          let watchdogTimer: NodeJS.Timeout | undefined;
 
-        const stream = new ReadableStream({
-          async start(controller) {
-            try {
-              for await (const chunk of result.textStream) {
-                if (chunk) {
-                  fullText += chunk;
-                  controller.enqueue(encoder.encode(chunk));
-                }
-              }
+          const resetWatchdog = (ms: number) => {
+            if (watchdogTimer) clearTimeout(watchdogTimer);
+            watchdogTimer = setTimeout(() => {
+              abortController.abort(
+                new Error(`${provider.name}stream timeout `),
+              );
+            }, ms);
+          };
+          try {
+            resetWatchdog(FIRST_CHUNK_TIMEOUT_MS);
 
-              await prisma.message.create({
-                data: {
-                  chatId,
-                  content: fullText,
-                  role: "assistant",
-                },
-              });
+            const result = streamText({
+              model: provider.model,
+              system: coreInstruction,
+              messages: history,
+              abortSignal: abortController.signal,
+            });
 
-              controller.close();
-            } catch (error) {
-              controller.error(error);
+            for await (const chunk of result.textStream) {
+              if (!chunk) continue;
+
+              resetWatchdog(CHUNK_STALL_TIMEOUT_MS);
+
+              providerText += chunk;
+              controller.enqueue(encoder.encode(chunk));
             }
-          },
-        });
 
-        return new Response(stream, {
-          headers: {
-            "Content-Type": "text/plain; charset=utf-8",
-            "Cache-Control": "no-cache, no-transform",
-            "X-Accel-Buffering": "no",
-            Connection: "keep-alive",
-          },
-        });
-      } catch (err: any) {
-        console.warn(
-          `[Failover] ${provider.name} failed:`,
-          err?.status || err?.message,
-        );
-      }
-    }
+            if (watchdogTimer) clearTimeout(watchdogTimer);
+
+            if (!providerText.trim()) {
+              throw new Error(`RivzAI returned an empty response`);
+            }
+
+            await prisma.message.create({
+              data: {
+                chatId,
+                content: providerText,
+                role: "assistant",
+              },
+            });
+
+            succeeded = true;
+            controller.close();
+            break;
+          } catch (error: any) {
+            if (watchdogTimer) clearTimeout(watchdogTimer);
+
+            console.warn(
+              `[Failover] ${provider.name} failed:`,
+              error?.status || error?.message,
+            );
+
+            if (providerText.length > 0) {
+              controller.enqueue(
+                encoder.encode(
+                  "\n\n*[Connection interrupted, retrying...]*\n\n",
+                ),
+              );
+            }
+          }
+        }
+        if (!succeeded) {
+          controller.enqueue(
+            encoder.encode(
+              "\n\n*[RivzAI is having an issue. Please try again.]*",
+            ),
+          );
+          controller.close();
+        }
+      },
+    });
+
+    return new Response(stream, {
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        "X-Accel-Buffering": "no",
+        Connection: "keep-alive",
+      },
+    });
   } catch (error) {
     console.error(error);
     return new Response(JSON.stringify({ error: "Internal Server Error" }), {
       status: 500,
-      headers: { "Content-type": "application/json" },
+      headers: { "Content-Type": "application/json" },
     });
   }
 };
