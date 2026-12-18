@@ -38,7 +38,7 @@ authRouter.post("/signup", async (req, res) => {
     });
 
     const token = jwt.sign({ id: user.id }, process.env.JWT_SECRET!, {
-      expiresIn: "24h",
+      expiresIn: "7d",
     });
 
     return res.status(201).json({
@@ -148,7 +148,7 @@ authRouter.post("/signin", async (req, res) => {
     });
 
     const token = jwt.sign({ id: user.id }, process.env.JWT_SECRET!, {
-      expiresIn: "24h",
+      expiresIn: "7d",
     });
 
     return res.status(201).json({
@@ -488,7 +488,7 @@ authRouter.post("/google", async (req, res) => {
     }
 
     const appToken = jwt.sign({ id: user.id }, process.env.JWT_SECRET!, {
-      expiresIn: "24h",
+      expiresIn: "7d",
     });
     return res.status(201).json({
       success: true,
