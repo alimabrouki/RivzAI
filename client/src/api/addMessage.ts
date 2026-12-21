@@ -1,34 +1,22 @@
 import { getAuthHeaders } from "../utils/getAuthheaders";
+import type { ChatStreamEvent } from "../types/Chat";
+import { readChatStream } from "../utils/readChatStream";
 
 async function addMessage(
   chatId: number,
   userPrompt: string,
-  onchunk: (chunk: string) => void,
+  onEvent: (event: ChatStreamEvent) => void,
 ): Promise<void> {
-  const response = await fetch(`/.netlify/functions/chat-stream`, {
+  const response = await fetch("/.netlify/functions/chat-stream", {
     method: "POST",
-    headers: getAuthHeaders(),
+    headers: {
+      ...getAuthHeaders(),
+      "Content-Type": "application/json",
+    },
     body: JSON.stringify({ userPrompt, chatId }),
   });
 
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.error);
-  }
-
-  if (!response.body) {
-    throw new Error("response body is missing");
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    const chunk = decoder.decode(value, { stream: true });
-    onchunk(chunk);
-  }
+  await readChatStream(response, onEvent);
 }
 
 export default addMessage;
