@@ -14,6 +14,7 @@ import generateFirstAiResponse from "../../api/generateFirstAiResponse";
 import { ChatSidebar } from "./ChatSidebar";
 import updateAiResponse from "../../api/updateAiResponse";
 import generateChatTitle from "../../api/generateChatTitle";
+import type { ChatStreamEvent } from "../../types/Chat";
 
 export const ChatPage = () => {
   const [chat, setChat] = useState<Chat>();
@@ -55,18 +56,43 @@ export const ChatPage = () => {
     setMessages((prev) => [...prev.slice(0, -1)]);
   };
 
-  const handleAiChunks = (chunk: string) => {
-    setMessages((prev) => {
-      const lastMsg = prev.at(-1)!;
-      return [
-        ...prev.slice(0, -1),
-        {
-          ...lastMsg,
-          content: lastMsg.content + chunk,
-        },
-      ];
-    });
-    setAiIsTyping(false);
+  const handleAiChunks = (event: ChatStreamEvent) => {
+    switch (event.type) {
+      case "text_delta":
+        setMessages((prev) => {
+          const lastMsg = prev.at(-1);
+
+          if (!lastMsg) return prev;
+
+          return [
+            ...prev.slice(0, -1),
+            {
+              ...lastMsg,
+              content: lastMsg.content + event.text,
+            },
+          ];
+        });
+        break;
+
+      case "attempt_reset":
+        setMessages((prev) => {
+          const lastMsg = prev.at(-1);
+
+          if (!lastMsg) return prev;
+
+          return [...prev.slice(0, -1), { ...lastMsg, content: "" }];
+        });
+        break;
+
+      case "completed":
+        setAiIsTyping(false);
+        break;
+
+      case "failed":
+        setAiIsTyping(false);
+        console.error(event.message);
+        break;
+    }
   };
 
   const handleUpdateReaction = (promptId: number, reaction: string) => {
@@ -116,9 +142,7 @@ export const ChatPage = () => {
         msgId,
         updatedMsg,
         chatHistory,
-        (chunk) => {
-          handleAiChunks(chunk);
-        },
+        handleAiChunks,
       );
       loadChat();
     } catch {
@@ -212,9 +236,7 @@ export const ChatPage = () => {
       try {
         handleTempAiMsg();
         setAiIsTyping(true);
-        await generateFirstAiResponse(Number(chatId), (chunk) => {
-          handleAiChunks(chunk);
-        });
+        await generateFirstAiResponse(Number(chatId), handleAiChunks);
         await titleTask;
       } catch {
         setError("Something went wrong. Please try again.");

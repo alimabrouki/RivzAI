@@ -11,11 +11,12 @@ import { UploadFile } from "../../features/input-output/UploadFile";
 import { SendHorizonal, AlertTriangle } from "lucide-react";
 import "../../styles/history-page/PromptSection.css";
 import addMessage from "../../api/addMessage";
+import type { ChatStreamEvent } from "../../types/Chat";
 
 type PromptSectionProps = {
   chatId: number;
   handleTempAiMsg: () => void;
-  handleAiChunks: (chunk: string) => void;
+  handleAiChunks: (event: ChatStreamEvent) => void;
   handleTempUserMsg: (promptText: string) => void;
   handleError: (error: string, state: boolean) => void;
   showError: boolean;
@@ -86,9 +87,7 @@ export const PromptSection = ({
     setPromptText("");
 
     try {
-      await addMessage(chatId, promptText, (chunk) => {
-        handleAiChunks(chunk);
-      });
+      await addMessage(chatId, promptText, handleAiChunks);
       loadChat();
     } catch {
       removeTempAiMsg();
