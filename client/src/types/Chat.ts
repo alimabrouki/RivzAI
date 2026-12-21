@@ -11,3 +11,9 @@ export type Message = {
   content: string;
   reaction?: string | null;
 };
+
+export type ChatStreamEvent =
+  | { type: "text_delta"; text: string }
+  | { type: "attempt_reset"; provider: string }
+  | { type: "completed" }
+  | { type: "failed"; message: string | undefined };
