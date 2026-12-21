@@ -4,7 +4,9 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { Message } from "../../prisma/generated/client";
 import { CHAT_PROVIDERS } from "../../server/ai/providers/AIProviders";
-import { ModelMessage, streamText } from "ai";
+import { ModelMessage, streamText, tool, toUIMessageStream } from "ai";
+import { StreamEvent } from "./types/stream";
+import sendEvent from "./utils/sendEvent";
 
 const instructionsPath = join(
   import.meta.dirname,
@@ -18,8 +20,11 @@ export const coreInstruction = readFileSync(instructionsPath, "utf-8");
 
 const FIRST_CHUNK_TIMEOUT_MS = 4500;
 const CHUNK_STALL_TIMEOUT_MS = 5000;
+const TOTAL_TIMEOUT_MS = 50_000;
 
 export default async (request: Request) => {
+  const requestStartedAt = Date.now();
+
   if (request.method !== "POST") {
     return new Response("Method not allowed", { status: 405 });
   }
@@ -50,98 +55,231 @@ export default async (request: Request) => {
 
     const messages = await prisma.message.findMany({
       where: { chatId },
-      orderBy: { createdAt: "asc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 20,
     });
 
+    messages.reverse();
+
     const history: ModelMessage[] = messages.map(
       (m: Message): ModelMessage => ({
-        role:
-          m.role === "assistant" || m.role === "model" ? "assistant" : "user",
+        role: m.role === "assistant" ? "assistant" : "user",
         content: m.content,
       }),
     );
 
     const encoder = new TextEncoder();
 
+    let clientDisconnected = false;
+    let activeAbortController: AbortController | undefined;
+
     const stream = new ReadableStream({
       async start(controller) {
+        const safeSend = (event: StreamEvent) => {
+          if (clientDisconnected) return;
+
+          try {
+            sendEvent(controller, encoder, event);
+          } catch {
+            clientDisconnected = true;
+            activeAbortController?.abort;
+          }
+        };
+
+        let finalText = "";
         let succeeded = false;
 
-        for (const provider of CHAT_PROVIDERS) {
+        for (let i = 0; i < CHAT_PROVIDERS.length; i++) {
+          const provider = CHAT_PROVIDERS[i];
+
+          const remainingTime =
+            TOTAL_TIMEOUT_MS - (Date.now() - requestStartedAt);
+
+          if (remainingTime <= 0) break;
+
           const abortController = new AbortController();
+          activeAbortController = abortController;
+
           let providerText = "";
-          let watchdogTimer: NodeJS.Timeout | undefined;
+          let watchdogTimer: ReturnType<typeof setTimeout> | undefined;
+          let finishReason: string | undefined;
+          let streamError: unknown;
+          let timeoutReason: string | undefined;
+
+          const clearWatchdog = () => {
+            if (watchdogTimer) {
+              clearTimeout(watchdogTimer);
+              watchdogTimer = undefined;
+            }
+          };
 
           const resetWatchdog = (ms: number) => {
-            if (watchdogTimer) clearTimeout(watchdogTimer);
+            clearWatchdog();
+
+            const remaining =
+              TOTAL_TIMEOUT_MS - (Date.now() - requestStartedAt);
+
+            if (remaining <= 0) {
+              timeoutReason = "Overall execution deadline reached";
+              abortController.abort(new Error(timeoutReason));
+              return;
+            }
+
+            const wait = Math.min(ms, remaining);
+
             watchdogTimer = setTimeout(() => {
-              abortController.abort(
-                new Error(`${provider.name}stream timeout `),
-              );
-            }, ms);
+              timeoutReason =
+                remaining <= ms
+                  ? "Overall execution deadline reached"
+                  : `${provider.name} stream stalled`;
+
+              abortController.abort(new Error(timeoutReason));
+            }, wait);
           };
           try {
+            console.log(`[Failover] Trying ${provider.name}`);
+
             resetWatchdog(FIRST_CHUNK_TIMEOUT_MS);
 
             const result = streamText({
               model: provider.model,
-              system: coreInstruction,
+              instructions: coreInstruction,
               messages: history,
               abortSignal: abortController.signal,
+              maxRetries: 0,
             });
 
-            for await (const chunk of result.textStream) {
-              if (!chunk) continue;
+            for await (const part of result.stream) {
+              if (clientDisconnected) {
+                abortController.abort();
+                return;
+              }
 
-              resetWatchdog(CHUNK_STALL_TIMEOUT_MS);
+              if (timeoutReason) {
+                throw new Error(timeoutReason);
+              }
 
-              providerText += chunk;
-              controller.enqueue(encoder.encode(chunk));
+              if (part.type === "text-delta") {
+                if (!part.text) continue;
+
+                providerText += part.text;
+
+                safeSend({
+                  type: "text_delta",
+                  text: part.text,
+                });
+
+                resetWatchdog(CHUNK_STALL_TIMEOUT_MS);
+              }
+
+              if (part.type === "error") {
+                streamError = part.error;
+              }
+
+              if (part.type === "finish") {
+                finishReason = part.finishReason;
+              }
             }
 
-            if (watchdogTimer) clearTimeout(watchdogTimer);
+            clearWatchdog();
+
+            if (timeoutReason) {
+              throw new Error(timeoutReason);
+            }
+
+            if (streamError) {
+              throw streamError;
+            }
+
+            if (finishReason === "error") {
+              throw new Error("RivzAI reported a generation error");
+            }
+
+            if (finishReason === "length") {
+              throw new Error("RivzAI reached its output token limit");
+            }
+
+            if (finishReason === "content-filter") {
+              throw new Error("RivzAI content filter blocked the response");
+            }
 
             if (!providerText.trim()) {
               throw new Error(`RivzAI returned an empty response`);
             }
 
+            if (!finishReason) {
+              throw new Error("RivzAI stream ended without a finish event");
+            }
+
+            finalText = providerText;
+            succeeded = true;
+
+            console.log(`[Failover] ${provider.name} completed succesfully`);
+
+            break;
+          } catch (error: any) {
+            clearWatchdog();
+            abortController.abort();
+
+            const message =
+              error instanceof Error ? error.message : String(error);
+            console.warn(`[Failover] ${provider.name} failed:`, message);
+
+            if (clientDisconnected) return;
+
+            if (finishReason === "content-filter") {
+              break;
+            }
+
+            if (providerText.length > 0 && i + 1 < CHAT_PROVIDERS.length) {
+              safeSend({
+                type: "attempt_reset",
+                provider: CHAT_PROVIDERS[i + 1].name,
+              });
+            }
+          } finally {
+            clearWatchdog();
+          }
+        }
+
+        activeAbortController = undefined;
+
+        if (clientDisconnected) return;
+
+        if (succeeded) {
+          try {
             await prisma.message.create({
               data: {
                 chatId,
-                content: providerText,
+                content: finalText,
                 role: "assistant",
               },
             });
 
-            succeeded = true;
-            controller.close();
-            break;
-          } catch (error: any) {
-            if (watchdogTimer) clearTimeout(watchdogTimer);
+            safeSend({ type: "completed" });
+          } catch (error) {
+            console.error("[Failover] Database save failed", error);
 
-            console.warn(
-              `[Failover] ${provider.name} failed:`,
-              error?.status || error?.message,
-            );
-
-            if (providerText.length > 0) {
-              controller.enqueue(
-                encoder.encode(
-                  "\n\n*[Connection interrupted, retrying...]*\n\n",
-                ),
-              );
-            }
+            safeSend({
+              type: "failed",
+              message: "The response is generated but it could not be saved",
+            });
           }
+        } else {
+          safeSend({
+            type: "failed",
+            message: "RivzAI failed. please try again",
+          });
         }
-        if (!succeeded) {
-          controller.enqueue(
-            encoder.encode(
-              "\n\n*[RivzAI is having an issue. Please try again.]*",
-            ),
-          );
+
+        if (!clientDisconnected) {
           controller.close();
         }
+      },
+
+      cancel() {
+        clientDisconnected = true;
+        activeAbortController?.abort(new Error("Client disconnected"));
       },
     });
 
