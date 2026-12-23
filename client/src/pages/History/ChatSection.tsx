@@ -1,7 +1,15 @@
-import { Copy, ThumbsDown, ThumbsUp, Pencil, Check, X } from "lucide-react";
+import {
+  ArrowDown,
+  Copy,
+  ThumbsDown,
+  ThumbsUp,
+  Pencil,
+  Check,
+  X,
+} from "lucide-react";
 import "../../styles/history-page/ChatSection.css";
 import type { Message } from "../../types/Chat";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type UIEvent } from "react";
 import TextareaAutosize from "react-textarea-autosize";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -28,6 +36,7 @@ export const ChatSection = ({
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editingContent, setEditingContent] = useState("");
   const [copiedId, setCopiedId] = useState<number | null>(null);
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const copyTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   useLayoutEffect(() => {
     lastMessage.current?.scrollIntoView({
@@ -35,6 +44,12 @@ export const ChatSection = ({
       block: "end",
     });
   }, [messages.length]);
+
+  const handleMessagesScroll = (event: UIEvent<HTMLDivElement>) => {
+    const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
+    const distanceFromBottom = scrollHeight - clientHeight - scrollTop;
+    setShowScrollToBottom(distanceFromBottom >= 10);
+  };
 
   const handleCopy = (id: number, content: string) => {
     navigator.clipboard.writeText(content);
@@ -79,6 +94,7 @@ export const ChatSection = ({
             padding: "0 5px",
           }}
           className="chat-messages"
+          onScroll={handleMessagesScroll}
         >
           {messages.map((prompt) => {
             const isArabic = containsArabic(prompt.content);
@@ -330,6 +346,22 @@ export const ChatSection = ({
           </div>
           <div ref={lastMessage} className="dummy-msg"></div>
         </div>
+        <button
+          type="button"
+          className={`scroll-to-bottom${showScrollToBottom ? " is-visible" : ""}`}
+          aria-label="Scroll to latest message"
+          aria-hidden={!showScrollToBottom}
+          tabIndex={showScrollToBottom ? 0 : -1}
+          title="Scroll to latest message"
+          onClick={() =>
+            lastMessage.current?.scrollIntoView({
+              behavior: "smooth",
+              block: "end",
+            })
+          }
+        >
+          <ArrowDown size={20} aria-hidden="true" />
+        </button>
       </div>
     </>
   );

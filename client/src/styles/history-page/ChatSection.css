@@ -4,11 +4,48 @@ svg {
   display: inline;
 }
 .chat-section {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
   scroll-behavior: smooth;
+}
+
+.scroll-to-bottom {
+  position: absolute;
+  z-index: 1;
+  bottom: 12px;
+  left: 50%;
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  transform: translate(-50%, 6px);
+  opacity: 0;
+  pointer-events: none;
+  color: var(--c-neutral-0);
+  background: var(--c-dark-blue);
+  border: 1px solid var(--c-light-blue);
+  border-radius: 50%;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 30%);
+  cursor: pointer;
+}
+
+.scroll-to-bottom.is-visible {
+  transform: translateX(-50%);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.scroll-to-bottom:hover {
+  background: var(--c-light-blue);
+  transform: translate(-50%, -2px);
+}
+
+.scroll-to-bottom:focus-visible {
+  outline: 2px solid var(--c-neutral-0);
+  outline-offset: 3px;
 }
 
 .chat-messages {
