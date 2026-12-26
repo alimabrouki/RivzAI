@@ -9,7 +9,13 @@ import {
 } from "lucide-react";
 import "../../styles/history-page/ChatSection.css";
 import type { Message } from "../../types/Chat";
-import { useLayoutEffect, useRef, useState, type UIEvent } from "react";
+import {
+  isValidElement,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type UIEvent,
+} from "react";
 import TextareaAutosize from "react-textarea-autosize";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -18,7 +24,8 @@ import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import aiResponseReaction from "../../api/aiResponseReaction";
 import { containsArabic } from "../../utils/containsArabic";
-
+import { QuizCard } from "../../components/QuizCard";
+import { QuizWidgetSchema } from "../../schemas/tutorWidget";
 type ChatSectionProps = {
   aiIsTyping: boolean;
   messages: Message[];
@@ -38,6 +45,7 @@ export const ChatSection = ({
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const copyTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useLayoutEffect(() => {
     lastMessage.current?.scrollIntoView({
       behavior: "smooth",
@@ -97,6 +105,19 @@ export const ChatSection = ({
           onScroll={handleMessagesScroll}
         >
           {messages.map((prompt) => {
+            const markdownContent = prompt.content.replace(
+              /(```[\s\S]*?```)|(\${1,2})([\s\S]*?)\2/g,
+              (
+                match: string,
+                codeBlock: string | undefined,
+                delimiter: string | undefined,
+                math: string | undefined,
+              ) => {
+                if (codeBlock || !delimiter || math === undefined) return match;
+
+                return `${delimiter}${math.replace(/\\\\(?=[A-Za-z{}])/g, "\\")}${delimiter}`;
+              },
+            );
             const isArabic = containsArabic(prompt.content);
             const isTemporaryAiMessage =
               prompt.role === "assistant" && !prompt.content.trim();
@@ -137,8 +158,11 @@ export const ChatSection = ({
                   <>
                     <div className="chat-markdown">
                       <ReactMarkdown
-                        remarkPlugins={[remarkGfm, remarkMath]}
-                        rehypePlugins={[rehypeKatex]}
+                        remarkPlugins={[
+                          remarkGfm,
+                          [remarkMath, { singleDollarTextMath: true }],
+                        ]}
+                        rehypePlugins={[[rehypeKatex, { throwOnError: false }]]}
                         components={{
                           h1: ({ children }) => (
                             <h1 className="text-4xl font-bold mt-8 mb-5 leading-tight">
@@ -267,6 +291,33 @@ export const ChatSection = ({
                           ),
 
                           code({ className, children, ...props }) {
+                            if (
+                              className
+                                ?.split(/\s+/)
+                                .includes("language-widget")
+                            ) {
+                              try {
+                                const result = QuizWidgetSchema.safeParse(
+                                  JSON.parse(String(children).trim()),
+                                );
+
+                                if (result.success) {
+                                  return <QuizCard data={result.data} />;
+                                }
+                              } catch {
+                                // The JSON may still be arriving in the stream.
+                              }
+
+                              return (
+                                <div
+                                  className="tutor-quiz-loading"
+                                  role="status"
+                                >
+                                  Preparing your quiz…
+                                </div>
+                              );
+                            }
+
                             const isInline = !className;
 
                             return isInline ? (
@@ -281,14 +332,27 @@ export const ChatSection = ({
                             );
                           },
 
-                          pre: ({ children }) => (
-                            <pre className="bg-slate-900 border border-slate-700 rounded-lg p-4 overflow-x-auto my-6">
-                              {children}
-                            </pre>
-                          ),
+                          pre: ({ children }) => {
+                            if (
+                              isValidElement<{ className?: string }>(
+                                children,
+                              ) &&
+                              children.props.className
+                                ?.split(/\s+/)
+                                .includes("language-widget")
+                            ) {
+                              return children;
+                            }
+
+                            return (
+                              <pre className="bg-slate-900 border border-slate-700 rounded-lg p-4 overflow-x-auto my-6">
+                                {children}
+                              </pre>
+                            );
+                          },
                         }}
                       >
-                        {prompt.content}
+                        {markdownContent}
                       </ReactMarkdown>
                     </div>
 
