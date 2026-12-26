@@ -4,9 +4,10 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { Message } from "../../prisma/generated/client";
 import { CHAT_PROVIDERS } from "../../server/ai/providers/AIProviders";
-import { ModelMessage, streamText, tool, toUIMessageStream } from "ai";
+import { ModelMessage, streamText, tool } from "ai";
 import { StreamEvent } from "./types/stream";
 import sendEvent from "./utils/sendEvent";
+import { tutorTools } from "../../server/lib/tools";
 
 const instructionsPath = join(
   import.meta.dirname,
@@ -147,6 +148,7 @@ export default async (request: Request) => {
               messages: history,
               abortSignal: abortController.signal,
               maxRetries: 0,
+              tools: tutorTools,
             });
 
             for await (const part of result.stream) {
